@@ -1,0 +1,68 @@
+# =============================================================================
+# SECRETS & CREDENTIALS (RULE 3 - NEVER COMMIT ANY OF THESE)
+# =============================================================================
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+secrets.toml
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+*.keystore
+*api_key*
+*apikey*
+*secret*
+*credentials*.json
+hopsworks_api.key
+.hopsworks*
+hsfs_certs/
+certs/
+
+# =============================================================================
+# PYTHON & VIRTUAL ENVIRONMENTS
+# =============================================================================
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# =============================================================================
+# TESTING, COVERAGE & CACHES
+# =============================================================================
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# =============================================================================
+# LOGS, LOCAL ARTIFACTS & DATA CACHES
+# =============================================================================
+*.log
+logs/
+artifacts/
+models_cache/
+data_cache/
+tmp/
+temp/
+
+# =============================================================================
+# IDE & OS FILES
+# =============================================================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
