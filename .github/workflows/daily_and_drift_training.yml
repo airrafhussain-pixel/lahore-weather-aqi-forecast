@@ -1,0 +1,104 @@
+name: Daily & Drift-Triggered Model Training
+
+"on":
+  schedule:
+    # Daily at 01:20 UTC (06:20 PKT Lahore morning)
+    - cron: "20 1 * * *"
+  repository_dispatch:
+    types:
+      - drift-retrain
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "PyTorch LSTM training epochs"
+        required: false
+        default: "25"
+        type: string
+      backfill_days:
+        description: "Optional historical backfill days before training (0 = skip)"
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+# Rule 5: Never cancel or overlap active Model Registry / Feature Store writes.
+concurrency:
+  group: lahore-daily-drift-training-pipeline
+  cancel-in-progress: false
+
+jobs:
+  train-and-report:
+    name: Train Multi-Family Models & Refresh Daily Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies (CPU PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify required Hopsworks secret is configured
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+        run: |
+          if [ -z "$HOPSWORKS_API_KEY" ]; then
+            echo "::error::HOPSWORKS_API_KEY secret is not configured in GitHub repository settings."
+            exit 1
+          fi
+
+      - name: Optional historical backfill (when backfill_days > 0)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_days != '' && inputs.backfill_days != '0' }}
+        env:
+          TARGET_CITY: Lahore
+          TARGET_LAT: "31.5204"
+          TARGET_LON: "74.3587"
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+          AQICN_API_KEY: ${{ secrets.AQICN_API_KEY }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT_NAME: ${{ secrets.HOPSWORKS_PROJECT_NAME }}
+          HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST || 'c.app.hopsworks.ai' }}
+          BACKFILL_DAYS: ${{ inputs.backfill_days }}
+        run: |
+          python -m src.pipelines.historical_backfill --days "$BACKFILL_DAYS"
+
+      - name: Train & benchmark SARIMAX, Ridge, Random Forest, and PyTorch LSTM
+        env:
+          TARGET_CITY: Lahore
+          TARGET_LAT: "31.5204"
+          TARGET_LON: "74.3587"
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT_NAME: ${{ secrets.HOPSWORKS_PROJECT_NAME }}
+          HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST || 'c.app.hopsworks.ai' }}
+          LSTM_EPOCHS: ${{ inputs.epochs || '25' }}
+        run: |
+          python -m src.pipelines.training_pipeline --epochs "$LSTM_EPOCHS"
+
+      - name: Run post-training forecast & daily news-style weather report
+        env:
+          TARGET_CITY: Lahore
+          TARGET_LAT: "31.5204"
+          TARGET_LON: "74.3587"
+          DISPLAY_TIMEZONE: Asia/Karachi
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+          AQICN_API_KEY: ${{ secrets.AQICN_API_KEY }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT_NAME: ${{ secrets.HOPSWORKS_PROJECT_NAME }}
+          HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST || 'c.app.hopsworks.ai' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ secrets.GROQ_MODEL || 'llama-3.3-70b-versatile' }}
+          GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          python -m src.pipelines.hourly_agent_pipeline --daily-report
